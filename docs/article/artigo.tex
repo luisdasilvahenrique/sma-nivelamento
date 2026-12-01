@@ -1,0 +1,352 @@
+\documentclass[12pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\IfFileExists{brazilian.ldf}{\usepackage[brazil]{babel}}{%
+  \renewcommand{\figurename}{Figura}\renewcommand{\tablename}{Tabela}%
+  \renewcommand{\refname}{Referências}}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage[hyphens]{url}\Urlmuskip=0mu plus 1mu
+\usepackage{caption}
+\usepackage{enumitem}
+
+% ---------------------------------------------------------------------------
+% Formato SBC (1 coluna). Se o arquivo oficial "sbc-template.sty" estiver no
+% diretório, ele é usado; caso contrário, um formato equivalente (Times 12pt,
+% A4, título centralizado em negrito 16pt) é aplicado.
+% ---------------------------------------------------------------------------
+\IfFileExists{sbc-template.sty}{\def\hassbc{1}}{}
+\ifdefined\hassbc
+  \usepackage{sbc-template}
+\else
+  \usepackage{mathptmx}
+  \usepackage[a4paper,left=3cm,right=3cm,top=2.5cm,bottom=2.5cm]{geometry}
+  \usepackage{titlesec}
+  \titleformat{\section}{\large\bfseries}{\thesection}{0.6em}{}
+  \titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.6em}{}
+  \titlespacing*{\section}{0pt}{14pt}{6pt}
+  \titlespacing*{\subsection}{0pt}{10pt}{4pt}
+  \makeatletter
+  \newcommand{\address}[1]{\gdef\@address{#1}}
+  \newcommand{\inst}[1]{$^{#1}$}
+  \renewcommand{\maketitle}{\begin{center}%
+    {\fontsize{16}{19}\selectfont\bfseries \@title\par}\vskip 14pt
+    {\large\bfseries \@author\par}\vskip 8pt
+    {\normalsize \@address\par}\end{center}\vskip 10pt}
+  \renewenvironment{abstract}{\begin{center}\bfseries Abstract\end{center}\begin{quote}\itshape}{\end{quote}}
+  \newenvironment{resumo}{\begin{center}\bfseries Resumo\end{center}\begin{quote}\itshape}{\end{quote}}
+  \makeatother
+  \pagestyle{plain}
+\fi
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0pt}
+\captionsetup{font=small,labelfont=bf}
+\sloppy
+
+\title{Sistema Multiagente de Nivelamento Estudantil: Diagnóstico Adaptativo, Detecção de Lacunas e Recomendação via Contract Net}
+
+\author{Luís da Silva Henrique\inst{1}}
+
+\address{Universidade Estadual do Ceará (UECE) -- Disciplina de Sistemas Multiagentes\\
+Prof. Leonardo Ferreira da Costa\\
+\texttt{[e-mail do autor]}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Classrooms with heterogeneous levels of prior knowledge make individualized instruction hard to sustain. This paper presents the Student Leveling Multi-Agent System (SMNE, \textit{Sistema Multiagente de Nivelamento Estudantil}), an evolution of a previously proposed single-agent design. Eleven agent types cooperate to run an adaptive diagnostic assessment, classify students into four levels, detect learning gaps using a prerequisite graph, negotiate the most suitable activity through the Contract Net Protocol, and track progress with Bayesian beliefs, raising stagnation alerts to a teacher agent. The system is implemented in Python (\texttt{asyncio}) with FIPA-ACL-inspired messages and is evaluated with synthetic students in four scenarios (20 seeds $\times$ 40 students) against four baselines. In terms of gain on initial-gap topics, SMNE outperformed all baselines in three scenarios (e.g., $+0.059$ over a level-based policy in the scenario with prerequisite gaps, 95\% CI $[0.054;0.065]$) and tied with the best baseline under a mismatched response model. Overall gain was not superior in every scenario, and the results rely on simulation; the limitations are discussed. A population of 400 students was processed in about 5 s ($\approx$630 messages per student).
+\end{abstract}
+
+\begin{resumo}
+Salas de aula com níveis heterogêneos de conhecimento dificultam o ensino individualizado. Este artigo apresenta o Sistema Multiagente de Nivelamento Estudantil (SMNE), evolução de uma proposta anterior baseada em um único agente. Onze tipos de agentes cooperam para aplicar uma avaliação diagnóstica adaptativa, classificar estudantes em quatro níveis, detectar lacunas com um grafo de pré-requisitos, negociar a atividade mais adequada por meio do Protocolo Contract Net e acompanhar a evolução com crenças bayesianas, emitindo alertas de estagnação ao agente professor. O sistema foi implementado em Python (\texttt{asyncio}) com mensagens inspiradas no FIPA-ACL e avaliado com estudantes sintéticos em quatro cenários (20 sementes $\times$ 40 estudantes) frente a quatro linhas de base. No ganho sobre os tópicos que eram lacunas, o SMNE superou todas as linhas de base em três cenários (por exemplo, $+0{,}059$ sobre a política por nível no cenário com lacunas de pré-requisito, IC 95\% $[0{,}054;0{,}065]$) e empatou com a melhor linha de base sob modelo de resposta desajustado. O ganho global não foi superior em todos os cenários e os resultados dependem de simulação; as limitações são discutidas. Uma turma de 400 estudantes foi processada em cerca de 5 s ($\approx$630 mensagens por estudante).
+\end{resumo}
+
+% ===========================================================================
+\section{Introdução}
+
+A heterogeneidade de conhecimentos prévios dentro de uma mesma turma é um dos principais obstáculos ao ensino individualizado. Reportagem recente do Jornal Nacional, com base em estudo divulgado em 2026, informa que 6 em cada 10 jovens concluem o ensino médio na rede pública sem aprender o básico em Matemática (G1, 2026). Na mesma matéria, uma professora relata que a turma reúne diferentes níveis e que o desafio é oferecer algo individualizado. Quando faltam suporte e recursos, o professor precisa conciliar o planejamento coletivo com o acompanhamento individual, e lacunas de aprendizagem se acumulam: conteúdos novos dependem de pré-requisitos que o estudante ainda não domina.
+
+Esse problema se desdobra em dificuldades concretas: (i) diferenças de nível dentro da turma; (ii) dificuldade de identificar \textit{quais} lacunas cada estudante possui; (iii) atividades inadequadas ao nível do aluno; (iv) falta de acompanhamento contínuo; e (v) acúmulo de dificuldades ao longo do tempo. Soluções tecnológicas como Sistemas Tutores Inteligentes (STI) buscam endereçar parte dessas dificuldades, mas muitos STI são concebidos como módulos monolíticos, nos quais diagnóstico, modelo do estudante e escolha de atividade ficam acoplados.
+
+\textbf{Motivação.} Em uma etapa anterior da disciplina foi proposto o \textit{Agente Inteligente de Nivelamento Educacional}, um agente único que identificaria lacunas e recomendaria conteúdos. A proposta deixava de explorar o que distingue um \textit{sistema multiagente} (SMA): competências distribuídas, comunicação por mensagens, negociação e coordenação (Wooldridge, 2009). Diagnosticar, classificar, analisar lacunas, escolher a estratégia pedagógica, acompanhar e informar o professor são responsabilidades naturalmente separáveis, com ritmos e conhecimentos distintos, o que favorece evolução incremental (por exemplo, trocar o motor de diagnóstico sem alterar o resto) e escalabilidade por replicação de agentes.
+
+\textbf{Objetivo geral.} Projetar, implementar e avaliar um SMA capaz de identificar lacunas de aprendizagem e recomendar atividades adequadas ao nível de cada estudante, acompanhando sua evolução.
+
+\textbf{Objetivos específicos.} (1) Identificar lacunas por meio de avaliação diagnóstica adaptativa; (2) classificar o nível de conhecimento em quatro categorias; (3) recomendar atividades por negociação entre agentes de estratégias pedagógicas distintas; (4) acompanhar a evolução e reajustar as recomendações, alertando o professor sobre estagnação; (5) avaliar experimentalmente o sistema contra linhas de base, incluindo uma que representa a proposta de agente único.
+
+\textbf{Contribuições.} (a) Uma arquitetura SMA com onze papéis e protocolos de interação explícitos; (b) uma implementação aberta, sem dependências externas, com testes automatizados e experimentos reprodutíveis; (c) uma avaliação com quatro cenários e análise estatística pareada, incluindo resultados desfavoráveis e ameaças à validade. O código está disponível em \url{https://github.com/<usuario>/sma-nivelamento}.
+
+O restante do artigo está organizado assim: a Seção~2 apresenta fundamentos e trabalhos relacionados; a Seção~3, a metodologia e a arquitetura; a Seção~4, a implementação; a Seção~5, os experimentos e resultados; e a Seção~6, a conclusão.
+
+% ===========================================================================
+\section{Fundamentação e Trabalhos Relacionados}
+
+\subsection{Fundamentos}
+
+\textbf{Sistemas multiagentes.} Um agente é um sistema computacional situado em um ambiente, capaz de ação autônoma para atingir seus objetivos; um SMA reúne agentes que interagem, cooperam e negociam (Wooldridge, 2009). A comunicação costuma seguir atos de fala padronizados, como os da especificação FIPA-ACL (FIPA, 2002) (\textit{request}, \textit{inform}, \textit{propose}, \textit{accept-proposal} etc.). O \textit{Contract Net Protocol} (CNP) formaliza a distribuição de tarefas: um gerente anuncia a tarefa (\textit{call for proposals}), os contratados enviam propostas e o gerente adjudica a melhor (Smith, 1980). Plataformas como JADE (Bellifemine et al., 2007) e SPADE (Palanca et al., 2020) oferecem infraestrutura para tais sistemas.
+
+\textbf{Modelagem do estudante.} A Teoria de Resposta ao Item relaciona a probabilidade de acerto à proficiência do respondente e à dificuldade do item (Embretson e Reise, 2000). O rastreamento de conhecimento (\textit{knowledge tracing}) atualiza, a cada resposta, a crença sobre o domínio de uma habilidade (Corbett e Anderson, 1995). Para a escolha de atividades, adota-se a ideia de Zona de Desenvolvimento Proximal (Vygotsky, 1978): tarefas ligeiramente acima do nível atual favorecem a aprendizagem.
+
+\subsection{Trabalhos relacionados}
+
+A Tabela~\ref{tab:rel} resume os trabalhos considerados, todos publicados a partir de 2021.
+
+\begin{table}[ht]
+\centering
+\caption{Comparação dos trabalhos relacionados.}
+\label{tab:rel}
+\footnotesize
+\begin{tabular}{p{2.9cm}p{2.5cm}p{4.7cm}p{3.3cm}}
+\toprule
+Trabalho & Tipo & Contribuição principal & Diferença para este trabalho \\
+\midrule
+Lima Júnior e Silva (2022) & Estudo teórico & Como STI adaptam conteúdos e atividades aos perfis de aprendizagem & Foco conceitual; sem implementação multiagente \\
+Oliveira et al. (2023) & Revisão & Aplicações de STI em diferentes áreas do saber e oportunidades da IA & Panorama amplo; sem sistema avaliado \\
+Silva e Andrade (2025) & Mapeamento sistemático & Evidências sobre a efetividade de STI no ensino & Sintetiza efeitos; não propõe arquitetura \\
+Létourneau et al. (2025) & Revisão sistemática (K-12) & 28 estudos, 4597 estudantes: efeitos geralmente positivos, porém atenuados frente a sistemas tutores não inteligentes & Motiva avaliar contra \textit{baselines} adaptativas e reportar efeitos modestos \\
+Zerkouk et al. (2025) & Revisão sistemática & STI baseados em IA (2010--2025): estratégias pedagógicas, aprendizagem adaptativa, modelagem do estudante & Referencial para o modelo do estudante e as estratégias \\
+Vuković et al. (2021) & Proposta de SMA & Sistema multiagente observador para apoiar o engajamento em \textit{e-learning} & Foco em engajamento; aqui, foco em lacunas e recomendação por CNP \\
+Ökördi e Molnár (2022) & Estudo empírico & Intervenção computadorizada reduziu lacunas de Matemática acumuladas no ensino remoto (810 estudantes analisados) & Evidência de que lacunas podem ser tratadas por plataforma digital \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As revisões brasileiras (Lima Júnior e Silva, 2022; Oliveira et al., 2023; Silva e Andrade, 2025) mostram o interesse da área em adaptar o ensino ao estudante e indicam benefícios da IA, mas tratam o STI, em geral, como uma entidade única. Létourneau et al. (2025) apontam que a personalização e a adaptatividade estão entre os componentes centrais associados à eficácia, que o apoio ao professor tende a ser importante, e que a aprendizagem por domínio, em que o avanço depende de pré-requisitos dominados, ajuda a reduzir lacunas. Os autores também ressaltam que os efeitos de STI são atenuados quando comparados a sistemas tutores não inteligentes e que nenhum dos estudos analisados tratou de ética. Esses achados orientam três decisões deste trabalho: (i) o uso de um grafo de pré-requisitos; (ii) a presença de um agente professor que recebe alertas, mantendo o docente no ciclo; e (iii) a avaliação contra linhas de base não triviais e a declaração explícita de limitações. Entre os SMA educacionais, Vuković et al. (2021) exploram a observação do engajamento; a lacuna que este trabalho aborda é a combinação de diagnóstico, análise de lacunas por pré-requisitos, negociação de estratégia pedagógica e acompanhamento contínuo em uma arquitetura aberta e reprodutível. Ökördi e Molnár (2022) reforçam a relevância prática do problema ao relatar redução de lacunas por meio de uma plataforma computadorizada.
+
+% ===========================================================================
+\section{Metodologia e Arquitetura}
+
+O desenvolvimento seguiu cinco etapas: (1) levantamento de requisitos a partir do problema; (2) definição dos critérios de nivelamento; (3) modelagem dos agentes e protocolos; (4) implementação; e (5) avaliação experimental com estudantes sintéticos e linhas de base.
+
+\subsection{Domínio e níveis}
+
+O domínio de demonstração é Matemática básica, com dez tópicos conectados por um grafo de pré-requisitos (por exemplo, \textit{Frações} $\rightarrow$ \textit{Razão e proporção}; \textit{Expressões} $\rightarrow$ \textit{Equações do 1º grau} $\rightarrow$ \textit{Equação do 2º grau}). O domínio do estudante no tópico $t$ é $m_t\in[0,1]$. O nível global é obtido da média $\bar m$ dos tópicos: \textit{Baixo} ($\bar m<0{,}35$), \textit{Médio} ($<0{,}55$), \textit{Razoável} ($<0{,}75$) e \textit{Alto} ($\ge 0{,}75$). Um tópico é \textit{lacuna} se $m_t<0{,}50$ e é considerado dominado se $m_t\ge 0{,}75$.
+
+\subsection{Modelo de resposta e crença bayesiana}
+
+A probabilidade de acerto a um item de dificuldade $b$ é modelada por um 2PL simplificado com acerto ao acaso $g$ e deslize $s$:
+\begin{equation}
+P(\text{acerto}\mid m,b)=g+(1-g-s)\,\frac{1}{1+e^{-k(m-b)}},
+\end{equation}
+com $k=8$, $g=0{,}25$ e $s=0{,}05$ nos agentes. Para cada tópico mantém-se uma crença discreta sobre $m$ (21 pontos em $[0,1]$), inicialmente uniforme e atualizada pela regra de Bayes a cada resposta. A estimativa $\hat m_t$ é a média da crença. No acompanhamento, antes de incorporar novas respostas, a crença é suavizada com 10\% de massa uniforme, o que a mantém sensível a mudanças causadas pela aprendizagem.
+
+\subsection{Agentes e responsabilidades}
+
+A Figura~\ref{fig:arq} apresenta a arquitetura. Cada estudante é representado por um \textbf{Agente Aluno}, que responde a itens e executa atividades (no experimento, ele encapsula o estudante simulado; em produção seria a interface). Os demais agentes são singletons do sistema:
+
+\begin{itemize}[leftmargin=1.25cm,itemsep=1pt]
+\item \textbf{Diagnóstico:} aplica 5 itens por tópico, escolhendo a cada passo o item não aplicado cuja dificuldade é mais próxima de $\hat m_t$ (adaptativo), e devolve estimativas e crenças.
+\item \textbf{Classificador:} calcula $\bar m$ e atribui o nível.
+\item \textbf{Lacunas:} identifica tópicos com $\hat m_t<0{,}5$, marca como \textit{raiz} aqueles cujos pré-requisitos não são lacunas e ordena por prioridade $\pi_t=(0{,}5-\hat m_t)(1+0{,}25\,|\text{desc}(t)|)$, em que $|\text{desc}(t)|$ é o número de tópicos que dependem de $t$. Raízes vêm primeiro.
+\item \textbf{Recomendador:} gerente do CNP. Escolhe o tópico-alvo e abre uma chamada de propostas.
+\item \textbf{Estratégias (Reforço, Prática, Desafio):} contratados do CNP. Cada uma calcula uma utilidade e propõe uma atividade do catálogo com dificuldade-alvo $\hat m_t+\delta$ ($\delta=0{,}10$; $0{,}15$; $0{,}20$, respectivamente):
+\begin{align*}
+u_{\text{ref}}&=0{,}55+0{,}45(1-\hat m)+0{,}05[\text{nível}=\text{Baixo}] \ \ (\text{só se } \hat m<0{,}5),\\
+u_{\text{pra}}&=0{,}85-0{,}9\,|\hat m-0{,}5|,\\
+u_{\text{des}}&=0{,}5+0{,}5\,\hat m+0{,}05[\text{nível}=\text{Alto}] \ \ (\text{só se } \hat m\ge 0{,}65).
+\end{align*}
+Estratégias podem recusar (\textit{refuse}). O gerente adjudica a maior utilidade e notifica os demais (\textit{reject}).
+\item \textbf{Acompanhamento:} mantém as crenças por aluno e tópico, incorpora as respostas das atividades e sinaliza \textit{domínio} ($\hat m\ge0{,}75$) ou \textit{estagnação} (ganho de $\hat m$ inferior a $0{,}03$ nas últimas três atividades do tópico, sem domínio).
+\item \textbf{Professor:} recebe eventos (diagnóstico, estagnação, término) e gera o relatório da turma: distribuição de níveis, lacunas mais frequentes e estudantes em risco.
+\item \textbf{Orquestrador:} conduz o ciclo por estudante (Algoritmo abaixo) e decide o escalonamento diante de estagnação.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.95\textwidth]{../figures/arquitetura.pdf}
+\caption{Arquitetura do SMNE. O Orquestrador coordena o ciclo; o Recomendador negocia com as estratégias via Contract Net.}
+\label{fig:arq}
+\end{figure}
+
+\subsection{Ciclo de interação}
+
+Para cada estudante $s$, o Orquestrador executa:
+\begin{enumerate}[leftmargin=1.25cm,itemsep=1pt]
+\item \textit{request} ao Diagnóstico $\rightarrow$ estimativas $\hat m_t$ e crenças; \textit{request} ao Acompanhamento para inicializar o estado;
+\item \textit{request} ao Classificador $\rightarrow$ nível; \textit{inform} ao Professor (evento ``diagnosticado'');
+\item para cada rodada, até o orçamento de atividades: obter $\hat m$ do Acompanhamento; \textit{request} ao agente de Lacunas; \textit{request} ao Recomendador, que conduz o CNP e devolve a atividade vencedora;
+\item \textit{request} ao Agente Aluno para executar a atividade; \textit{request} ao Acompanhamento para atualizar as crenças;
+\item se houve estagnação no tópico $t$: \textit{inform} ao Professor; se algum pré-requisito de $t$ tem $\hat m<0{,}75$, o mais fraco torna-se o alvo preferencial da próxima rodada (escalonamento); caso contrário, $t$ é evitado por três rodadas;
+\item ao final, reclassificar o estudante e \textit{inform} ao Professor (evento ``concluído'').
+\end{enumerate}
+
+% ===========================================================================
+\section{Implementação}
+
+O SMNE foi implementado em Python 3.12 com \texttt{asyncio}, sem dependências externas no núcleo (\texttt{numpy} e \texttt{matplotlib} são usados apenas nos \textit{scripts} de experimentos). Optou-se por uma infraestrutura própria e mínima, em vez de JADE ou SPADE, por três razões: (i) eliminar a necessidade de servidor XMPP ou \textit{container} Java, tornando o experimento reprodutível com um único comando; (ii) permitir contabilizar mensagens e medir escalabilidade com precisão; e (iii) manter o foco na modelagem dos agentes. As mensagens seguem a estrutura do FIPA-ACL (performativas, remetente, destinatário, ação, conteúdo, identificador e \textit{in-reply-to}), de modo que a migração para SPADE é direta (cada classe de agente corresponde a um comportamento).
+
+\begin{table}[ht]
+\centering
+\caption{Agentes, percepções/ações e mensagens principais.}
+\label{tab:ag}
+\footnotesize
+\begin{tabular}{p{2.6cm}p{4.9cm}p{5.0cm}}
+\toprule
+Agente & Percebe / decide & Mensagens \\
+\midrule
+Aluno ($N$ instâncias) & Itens e atividades recebidos; responde conforme seu domínio & recebe \textit{request}(\texttt{answer\_item}, \texttt{do\_activity}); envia \textit{inform} \\
+Diagnóstico & Respostas aos itens; escolhe o próximo item & \textit{request} ao Aluno; \textit{inform} ao Orquestrador \\
+Classificador & Estimativas por tópico & \textit{request}/\textit{inform} (\texttt{classify}) \\
+Lacunas & Estimativas e grafo de pré-requisitos & \textit{request}/\textit{inform} (\texttt{analyze}) \\
+Recomendador & Lacunas, nível, histórico de atividades & \textit{cfp} às estratégias; \textit{accept}/\textit{reject}; \textit{inform} \\
+Reforço, Prática, Desafio & Domínio e nível; calcula utilidade & \textit{propose} ou \textit{refuse}; recebe \textit{accept}/\textit{reject} \\
+Acompanhamento & Respostas às atividades; crenças & \texttt{init}, \texttt{state}, \texttt{update} \\
+Professor & Eventos de todos os estudantes & recebe \textit{inform}; \textit{report} \\
+Orquestrador & Resultados dos demais agentes & \textit{request} a todos; \textit{inform} ao Professor \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Concorrência e tolerância a falhas.} Cada agente possui uma caixa de entrada e trata cada mensagem em uma tarefa própria, o que permite que um agente aguarde a resposta de outro sem bloquear a recepção de novas mensagens. Exceções em um agente geram resposta \textit{failure} ao remetente, que levanta um erro explícito. Várias conversas de estudantes ocorrem em paralelo (até 25 simultâneas nos experimentos).
+
+\textbf{Qualidade e reprodutibilidade.} O repositório inclui testes automatizados (\texttt{unittest}, 8 testes): modelo de resposta, crença bayesiana, ordenação de lacunas (raiz primeiro), execução ponta a ponta e determinismo entre processos com diferentes sementes de \textit{hash}. Esse último teste foi motivado por um desempate não determinístico detectado durante o desenvolvimento, corrigido antes de congelar os resultados. Os experimentos são reproduzidos por \texttt{python experiments/run\_experiments.py}.
+
+\textbf{Limitação do domínio de conteúdo.} O banco de itens (20 por tópico) e o catálogo de atividades (18 por estratégia e tópico) são paramétricos: cada item/atividade tem tópico e dificuldade, mas não enunciado real. A integração com um banco de questões real é trabalho futuro.
+
+% ===========================================================================
+\section{Experimentos e Resultados}
+
+\subsection{Simulador e hipóteses}
+
+Como não há dados de estudantes reais, utilizou-se um simulador. Cada estudante possui um vetor oculto $m_t$ (verdadeiro) gerado por nível-base (Baixo 0,22; Médio 0,45; Razoável 0,65; Alto 0,85), ruído gaussiano ($\sigma=0{,}10$), lacunas aleatórias (30\%) e consistência com pré-requisitos ($m_t\le \min_p m_p+0{,}20$). Ao realizar uma atividade de dificuldade $d$ no tópico $t$, o estudante responde a cinco itens e depois aprende:
+\begin{equation}
+m_t\leftarrow m_t+0{,}12\,(1-m_t)\,e^{-\left(\frac{d-(m_t+0{,}15)}{0{,}20}\right)^2}\min\!\Big(1,\tfrac{\min_{p}m_p}{0{,}5}\Big),
+\end{equation}
+isto é, o ganho é maior quando a atividade está na ZDP e é reduzido se algum pré-requisito está abaixo de 0,5. Os agentes \textbf{não} têm acesso a $m_t$: só observam respostas.
+
+\textbf{Hipóteses.} H1: o SMNE obtém maior ganho nos tópicos que eram lacunas do que as linhas de base. H2: o resultado se mantém quando o modelo de resposta real difere do assumido pelos agentes.
+
+\subsection{Cenários, linhas de base e métricas}
+
+\textbf{Cenários.} C1: turma homogênea (nível Razoável); C2: turma heterogênea (quatro níveis equiprováveis); C3: heterogênea com lacunas estruturais em Frações ou Equações do 1º grau (60\% dos alunos); C4: como C2, porém os estudantes respondem com $k=5$, $g=0{,}20$, $s=0{,}10$ (modelo desajustado em relação ao dos agentes).
+
+\textbf{Linhas de base} (mesmo orçamento de atividades e mesmos estudantes iniciais): \textit{Aleatório} (tópico e dificuldade aleatórios); \textit{Sequência fixa} (ordem curricular, dificuldade 0,5 para todos, como uma aula única); \textit{Por nível} (diagnóstico e dificuldade por nível global, ordem curricular, sem análise de lacunas); \textit{Plano estático} (diagnóstico e análise de lacunas uma única vez e plano fixo de 3 atividades por tópico, sem reavaliação; representa o agente único da proposta original).
+
+\textbf{Métricas.} Ganho global (média de $m_t^{final}-m_t^{inicial}$ em todos os tópicos); ganho em lacunas (idem, restrito aos tópicos com $m_t<0{,}5$ no início); percentual de lacunas fechadas ($m_t\ge0{,}5$ ao final); e, para o diagnóstico, erro absoluto médio (EMA), acurácia do nível e precisão/revocação/F1 na detecção de lacunas.
+
+\textbf{Protocolo.} 20 sementes $\times$ 40 estudantes por cenário (800 por cenário), 30 atividades por estudante (configuração principal) e 12 atividades (análise de sensibilidade). Todas as políticas partem dos mesmos estudantes. As diferenças pareadas entre SMNE e cada linha de base, calculadas por semente, têm intervalo de confiança de 95\% por \textit{bootstrap} (5000 reamostragens) e contagem de vitórias (sementes em que o SMNE foi melhor).
+
+\subsection{Resultados principais (30 atividades)}
+
+A Tabela~\ref{tab:res} e a Figura~\ref{fig:ganhos} resumem os resultados (média $\pm$ desvio-padrão entre sementes).
+
+\begin{table}[ht]
+\centering
+\caption{Resultados com 30 atividades por estudante (negrito: melhor valor por cenário e coluna).}
+\label{tab:res}
+\footnotesize
+\input{tab_resultados.tex}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.98\textwidth]{../figures/ganhos.pdf}
+\caption{Ganho global e ganho em tópicos que eram lacunas, por cenário e política (barras de erro: desvio-padrão entre as 20 sementes).}
+\label{fig:ganhos}
+\end{figure}
+
+\textbf{Ganho em lacunas (H1).} O SMNE obteve o maior ganho em lacunas nos quatro cenários em média. Na comparação pareada (Tabela~\ref{tab:par}), a diferença é positiva e com IC acima de zero contra todas as linhas de base em C1, C2 e C3. A maior vantagem ocorre em C1 ($+0{,}163$ sobre \textit{Por nível}) e em C3, com lacunas estruturais ($+0{,}059$ sobre \textit{Por nível}; $+0{,}053$ sobre \textit{Plano estático}), cenários em que a priorização de lacunas-raiz pelo grafo é mais relevante. O percentual de lacunas fechadas do SMNE foi o maior em C1 (75,5\%) e C3 (39,0\%).
+
+\textbf{Resultados desfavoráveis.} (i) No \textit{ganho global}, o SMNE foi superado por \textit{Por nível} em C1 ($-0{,}003$), C2 ($-0{,}006$) e C4 ($-0{,}009$), com IC abaixo de zero; só em C3 foi superior ($+0{,}022$). \textit{Por nível} pratica todos os tópicos com dificuldade calibrada, o que distribui o ganho, enquanto o SMNE concentra esforço nas lacunas. (ii) Em C2 e C4, \textit{Sequência fixa} fechou mais lacunas (41,2\%) que o SMNE (38,9\% e 33,4\%), pois estudantes de nível Baixo têm muitas lacunas e o orçamento é insuficiente para fechar as mais profundas, que são priorizadas pelo SMNE. (iii) Em C4, o ganho em lacunas do SMNE empata com \textit{Por nível} ($+0{,}002$; IC $[-0{,}001;0{,}006]$), refutando parcialmente H2: com modelo de resposta desajustado, o diagnóstico piora (EMA 0,164 contra 0,126 em C2; Tabela~\ref{tab:diag}), e a vantagem da priorização some. Em contrapartida, o SMNE ainda supera \textit{Plano estático} e \textit{Aleatório} nesse cenário, o que sugere que o acompanhamento contínuo ajuda a compensar parte do erro de diagnóstico.
+
+\begin{table}[ht]
+\centering
+\caption{Diferenças pareadas SMNE menos linha de base (30 atividades). Vit.: sementes (de 20) em que o SMNE foi melhor. Contra \textit{Aleatório}, o SMNE venceu em 20/20 sementes em todos os cenários e métricas.}
+\label{tab:par}
+\footnotesize
+\input{tab_pareado.tex}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.98\textwidth]{../figures/trajetorias.pdf}
+\caption{Evolução do domínio médio verdadeiro ao longo das atividades (médias das 20 sementes) em C1 e C3.}
+\label{fig:traj}
+\end{figure}
+
+\subsection{Qualidade do diagnóstico}
+
+A Tabela~\ref{tab:diag} mostra a qualidade do diagnóstico adaptativo com apenas 5 itens por tópico. O EMA fica em torno de 0,12--0,13 quando o modelo é ajustado e sobe para 0,164 em C4, com queda da acurácia de nível de 75,5\% (C2) para 59,7\% (C4). Em C1, a precisão na detecção de lacunas é baixa (0,327): como há poucas lacunas reais e muitos tópicos próximos ao limiar de 0,5, o ruído gera falsos positivos (revocação de 0,721). Para fins de recomendação, falsos positivos têm custo menor que falsos negativos (praticar um tópico já quase adequado versus ignorar uma lacuna), mas isso não foi testado diretamente.
+
+\begin{table}[ht]
+\centering
+\caption{Qualidade do diagnóstico (média das 20 sementes; EMA: erro absoluto médio de $\hat m_t$).}
+\label{tab:diag}
+\footnotesize
+\input{tab_diag.tex}
+\end{table}
+
+\subsection{Negociação entre estratégias}
+
+As propostas vencedoras variaram conforme o cenário: em C1, 59\% das adjudicações foram \textit{Prática}, 30\% \textit{Reforço} e 11,5\% \textit{Desafio}; em C3, \textit{Reforço} venceu 68,7\% das vezes (Prática 25,8\%; Desafio 5,6\%). A negociação, portanto, muda de composição conforme o perfil da turma, e o mix de estratégias emerge da interação dos estados do estudante com as utilidades, e não de uma regra única de recomendação. Não foi realizada uma ablação isolando o efeito do CNP (por exemplo, usar somente \textit{Prática}), de modo que não se pode afirmar quanto do ganho se deve à negociação em si.
+
+\subsection{Escalabilidade}
+
+A Tabela~\ref{tab:esc} e a Figura~\ref{fig:esc} mostram tempo e mensagens ao crescer a turma (cenário C2, 30 atividades, 3 repetições, processo único). O custo cresce de forma aproximadamente linear: cerca de 630 mensagens por estudante e 8 a 13 ms por estudante, totalizando 5,1 s para 400 estudantes. O tempo por estudante sobe levemente com $N$, possivelmente por contenção no laço de eventos, não investigada. Como os agentes singleton (Orquestrador, Diagnóstico etc.) são pontos únicos de processamento, a escalabilidade horizontal exigiria replicá-los, o que não foi avaliado.
+
+\begin{table}[ht]
+\centering
+\caption{Escalabilidade (média de 3 repetições).}
+\label{tab:esc}
+\footnotesize
+\input{tab_escala.tex}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.9\textwidth]{../figures/escala.pdf}
+\caption{Tempo total e número de mensagens em função do número de estudantes.}
+\label{fig:esc}
+\end{figure}
+
+\subsection{Sensibilidade ao orçamento de atividades}
+
+Com apenas 12 atividades (Tabela~\ref{tab:sens}), o SMNE mantém o maior ganho em lacunas nos quatro cenários em média, mas as margens diminuem: contra \textit{Plano estático}, a diferença pareada é $+0{,}036$ em C1, $+0{,}003$ em C2, $+0{,}005$ em C3 e $+0{,}001$ em C4 (IC $[-0{,}001;0{,}002]$, sem significância). Isto é coerente com a hipótese de que o acompanhamento contínuo e o reescalonamento só compensam quando há atividades suficientes para que o estado do estudante mude; com orçamentos curtos, um plano estático bem construído é quase tão bom. Em C2 e C4, \textit{Por nível} fechou mais lacunas (16,9\% e 17,1\%) que o SMNE (16,0\% e 12,9\%).
+
+\begin{table}[ht]
+\centering
+\caption{Ganho em lacunas com 12 atividades (negrito: melhor) e percentual de lacunas fechadas.}
+\label{tab:sens}
+\footnotesize
+\input{tab_sens.tex}
+\end{table}
+
+\subsection{Ameaças à validade}
+
+\textbf{Validade interna e construto.} O simulador é de autoria própria e compartilha a família de modelos (resposta logística, ZDP) com o estimador do SMNE, o que favorece o sistema; o cenário C4 mitiga, mas não elimina, esse viés. Os parâmetros de aprendizagem (0,12; 0,15; 0,20) foram fixados \textit{a priori}, sem calibração com dados reais, e a escolha de 12 e 30 atividades foi feita para representar orçamentos curto e longo, após uma exploração preliminar com poucas sementes. Em particular, as utilidades e os limiares do SMNE foram definidos manualmente e não ajustados por otimização. \textbf{Validade externa.} Não houve estudantes reais, conteúdo real, fatores motivacionais, esquecimento, erros conceituais específicos nem necessidades educacionais específicas (como TEA, citado como motivação na etapa anterior), que exigiriam adaptações pedagógicas não modeladas aqui. \textbf{Conclusão estatística.} As sementes são independentes, mas os 40 estudantes de cada semente compartilham o cenário; os IC refletem a variação entre sementes, não a variação entre escolas ou turmas reais.
+
+% ===========================================================================
+\section{Conclusão}
+
+Este trabalho evoluiu a proposta de um agente único de nivelamento para um sistema multiagente com onze papéis, comunicação por mensagens, negociação via Contract Net e acompanhamento contínuo, implementado em código aberto e verificado por testes automatizados. Em experimentos simulados, o SMNE obteve os maiores ganhos nos tópicos que eram lacunas em todos os cenários em média, com diferenças pareadas claramente positivas em três deles (C1--C3) e empate com a melhor linha de base sob modelo de resposta desajustado (C4). O sistema processou 400 estudantes em cerca de 5 s, com custo aproximadamente linear de mensagens.
+
+Os resultados também revelam limites. O ganho global não superou a política \textit{Por nível} em três dos quatro cenários; em turmas com muitas lacunas profundas e orçamento curto, a priorização de lacunas-raiz fechou menos lacunas que a sequência fixa; e a vantagem diminui com poucas atividades ou diagnóstico impreciso. Como todos os dados são sintéticos, as conclusões \textbf{não} comprovam eficácia pedagógica real. Outras limitações: o Orquestrador é centralizado (pontos únicos de falha e gargalo), o conteúdo é paramétrico e não foi feita ablação do CNP.
+
+\textbf{Trabalhos futuros.} (1) Piloto com estudantes e professores reais, com banco de questões validado e avaliação de usabilidade; (2) ablações do CNP, do reescalonamento por estagnação e do número de itens diagnósticos; (3) refinamento da priorização (por exemplo, considerar a distância ao limiar e o custo de fechamento) para melhorar o fechamento de lacunas com orçamentos curtos; (4) agentes baseados em modelos de linguagem para geração de explicações e itens, com salvaguardas; (5) portar a implementação para SPADE ou JADE e descentralizar a orquestração; (6) incorporar adaptações para estudantes com necessidades específicas e discutir ética, privacidade e transparência, lacuna observada por Létourneau et al. (2025) na literatura de STI.
+
+% ===========================================================================
+\section*{Referências}
+\small
+\begin{list}{}{\setlength{\leftmargin}{0.8cm}\setlength{\itemindent}{-0.8cm}\setlength{\itemsep}{2pt}\setlength{\parsep}{0pt}}
+\item Bellifemine, F., Caire, G. e Greenwood, D. (2007). \textit{Developing Multi-Agent Systems with JADE}. Wiley.
+\item Corbett, A. T. e Anderson, J. R. (1995). Knowledge tracing: Modeling the acquisition of procedural knowledge. \textit{User Modeling and User-Adapted Interaction}, 4(4):253--278.
+\item Embretson, S. E. e Reise, S. P. (2000). \textit{Item Response Theory for Psychologists}. Lawrence Erlbaum Associates, Mahwah, NJ.
+\item FIPA (2002). \textit{FIPA ACL Message Structure Specification} (SC00061G). Foundation for Intelligent Physical Agents.
+\item G1 (2026). Estudo revela que 6 em cada 10 jovens terminam o ensino médio na rede pública sem aprender o básico em matemática. \textit{Jornal Nacional}, 20 ago. 2026. \url{https://g1.globo.com/jornal-nacional/noticia/2026/08/20/estudo-revela-que-6-em-cada-10-jovens-terminam-o-ensino-medio-na-rede-publica-sem-aprender-o-basico-em-matematica.ghtml}. Acesso em: 27 out. 2026.
+\item Létourneau, A., Deslandes Martineau, M., Charland, P., Karran, J. A., Boasen, J. e Léger, P. M. (2025). A systematic review of AI-driven intelligent tutoring systems (ITS) in K-12 education. \textit{npj Science of Learning}, 10:29. doi:10.1038/s41539-025-00320-7.
+\item Lima Júnior, A. B. de e Silva, L. T. G. (2022). Os sistemas tutores inteligentes e a adaptação do ensino aos perfis de aprendizagem do usuário. \textit{ETD -- Educação Temática Digital}, Campinas, 24(3):618--632.
+\item Ökördi, R. e Molnár, G. (2022). Computer-based intervention closes learning gap in maths accumulated in remote learning. \textit{Journal of Intelligence}, 10(3):58. doi:10.3390/jintelligence10030058.
+\item Oliveira, A. S. F., Isotani, S. e Pinto, I. I. B. S. (2023). Tecnologia educacional na era da IA: explorando a aplicação de sistemas tutores inteligentes nas diferentes áreas do saber. \textit{Tecnologias, Sociedade e Conhecimento}, Campinas, 10(2):68--101.
+\item Palanca, J., Terrasa, A., Julian, V. e Carrascosa, C. (2020). SPADE 3: Supporting the new generation of multi-agent systems. \textit{IEEE Access}, 8.
+\item Silva, J. V. da e Andrade, T. L. de (2025). A efetividade de Sistemas Tutores Inteligentes no ensino: um estudo baseado no Mapeamento Sistemático da Literatura. In \textit{Anais do 36º Simpósio Brasileiro de Informática na Educação (SBIE)}, Curitiba. SBC, p. 484--495.
+\item Smith, R. G. (1980). The contract net protocol: High-level communication and control in a distributed problem solver. \textit{IEEE Transactions on Computers}, C-29(12):1104--1113.
+\item Vuković, I. et al. (2021). Multi-agent system observer: Intelligent support for engaged e-learning. \textit{Electronics}, 10(12):1370. doi:10.3390/electronics10121370.
+\item Vygotsky, L. S. (1978). \textit{Mind in Society: The Development of Higher Psychological Processes}. Harvard University Press.
+\item Wooldridge, M. (2009). \textit{An Introduction to MultiAgent Systems}. 2nd ed. Wiley.
+\item Zerkouk, M., Mihoubi, M. e Chikhaoui, B. (2025). A comprehensive review of AI-based intelligent tutoring systems: Applications and challenges. arXiv:2507.18882.
+\end{list}
+
+\end{document}
